@@ -75,7 +75,10 @@ docker compose up --build
 - Dependabot opens update pull requests. Major version jumps are checked by this pipeline before anything is merged.
 - Deployment is intentionally out of scope.
 
-## 7. SAST and DAST (reading notes, not implemented)
+## 7. SAST and DAST
 
-- **SAST** reads the source code without running it and flags risky patterns (hard-coded secrets, unsafe queries). Tools: Bandit, Semgrep, CodeQL. It would go right after the lint step.
-- **DAST** attacks the *running* application like an outsider and reports weak headers, authentication problems and exposed paths. Tool: OWASP ZAP. It would go in the `docker` job, after the stack is up, targeting `http://localhost:8000`.
+- **SAST (static):** reads the source code without running it. Bandit scans the Python code on every run and fails on medium or higher findings. CodeQL scans Python and TypeScript, and its results appear in the GitHub Security tab.
+- **DAST (dynamic):** attacks the running application. In the docker job, OWASP ZAP imports the API from /openapi.json, authenticates as admin, crawls the website, runs passive checks and active attacks, and saves an HTML report. A High alert fails the pipeline; Medium alerts raise a warning.
+- Policy: fail on High (DAST) and medium-or-higher (Bandit); everything else is reported.
+| Website CSP allowed inline styles (Medium) | ZAP | Removed 'unsafe-inline' from style-src in nginx.conf |
+| API responses missing X-Content-Type-Options (Low) | ZAP | Middleware adds nosniff, X-Frame-Options and Referrer-Policy to every response, with a test |

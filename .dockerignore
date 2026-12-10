@@ -10,3 +10,4 @@ __pycache__
 tests
 frontend
 docker-compose.yml
+zap

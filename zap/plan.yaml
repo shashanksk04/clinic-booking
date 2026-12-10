@@ -1,0 +1,69 @@
+# OWASP ZAP "Automation Framework" plan: a DAST scan of the running app.
+# Values like ${ZAP_AUTH_TOKEN} come from environment variables set by the pipeline.
+env:
+  contexts:
+    - name: clinic
+      urls:
+        - http://localhost:5173
+      includePaths:
+        - "http://localhost:8000.*"
+        - "http://localhost:5173.*"
+  parameters:
+    failOnError: true
+    failOnWarning: false
+    progressToStdout: true
+
+jobs:
+  # 1. Send an admin login token with every request, so protected endpoints are tested too
+  - type: replacer
+    parameters:
+      deleteAllRules: true
+    rules:
+      - description: auth
+        matchType: req_header
+        matchString: Authorization
+        matchRegex: false
+        replacementString: "Bearer ${ZAP_AUTH_TOKEN}"
+
+  # 2. Learn every API endpoint from the OpenAPI description FastAPI publishes
+  - type: openapi
+    parameters:
+      apiUrl: http://localhost:8000/openapi.json
+      targetUrl: http://localhost:8000
+      context: clinic
+
+  # 3. Crawl the website
+  - type: spider
+    parameters:
+      context: clinic
+      url: http://localhost:5173
+      maxDuration: 1
+
+  # 4. Passive checks (read the traffic seen so far), then active attacks
+  - type: passiveScan-wait
+    parameters:
+      maxDuration: 5
+
+  - type: activeScan
+    parameters:
+      context: clinic
+      maxRuleDurationInMins: 2
+      maxScanDurationInMins: 10
+
+  # 5. Reports (HTML for reading, JSON for tools)
+  - type: report
+    parameters:
+      template: traditional-html
+      reportDir: ${ZAP_REPORT_DIR}
+      reportFile: zap-report
+  - type: report
+    parameters:
+      template: traditional-json
+      reportDir: ${ZAP_REPORT_DIR}
+      reportFile: zap-report
+
+  # 6. Fail the pipeline on High alerts, warn on Medium
+  - type: exitStatus
+    parameters:
+      errorLevel: High
+      warnLevel: Medium

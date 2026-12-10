@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 import jwt
 from apscheduler.schedulers.background import BackgroundScheduler
-from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from sqlalchemy import exists, select, update
@@ -80,6 +80,16 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    """Found by the DAST scan: every response should carry these safe defaults."""
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"  # browser must not guess content types
+    response.headers["X-Frame-Options"] = "DENY"  # cannot be embedded in another site's frame
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
 
 Base.metadata.create_all(bind=engine)
 

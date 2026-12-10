@@ -20,3 +20,6 @@ Thumbs.db
 # Coverage
 .coverage
 htmlcov/
+
+# DAST reports
+zap/reports/

@@ -16,7 +16,7 @@ concurrency:
 jobs:
   # ------------------------------------------------------------------ CI
   backend:
-    name: Backend - lint, tests, coverage, dependency audit
+    name: Backend - lint, SAST, tests, coverage, dependency audit
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -41,6 +41,8 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - name: Lint (ruff)
         run: ruff check .
+      - name: SAST - Bandit (security scan of the Python source)
+        run: bandit -r . -x ./tests,./frontend,./.venv --severity-level medium
       - name: Tests with coverage gate (fails below 85%)
         run: python -m pytest -v --cov --cov-report=term-missing --cov-fail-under=85
       - name: Dependency vulnerability scan (pip-audit)
@@ -66,7 +68,7 @@ jobs:
         run: npm audit --audit-level=moderate
 
   docker:
-    name: Docker - lint, build, run the whole stack, scan images
+    name: Docker - lint, build, run the stack, DAST, scan images
     needs: [backend, frontend]
     runs-on: ubuntu-latest
     steps:
@@ -117,6 +119,31 @@ jobs:
 
           echo "API container does not run as root"
           test "$(docker compose exec -T api id -u)" != "0"
+
+      - name: DAST - OWASP ZAP scan of the running app
+        run: |
+          set -a; . ./.env; set +a
+          TOKEN=$(curl -sf -X POST http://localhost:8000/auth/login \
+            -d "username=${ADMIN_EMAIL}&password=${ADMIN_PASSWORD}" | python3 -c "import sys,json; print(json.load(sys.stdin)['access_token'])")
+          mkdir -p zap/reports && chmod -R a+rwx zap
+          set +e
+          docker run --rm --network host \
+            -v "$PWD/zap:/zap/wrk:rw" \
+            -e ZAP_AUTH_TOKEN="${TOKEN}" -e ZAP_REPORT_DIR=/zap/wrk/reports \
+            ghcr.io/zaproxy/zaproxy:stable \
+            zap.sh -cmd -silent -autorun /zap/wrk/plan.yaml
+          code=$?
+          set -e
+          if [ "$code" -eq 1 ]; then echo "::error::ZAP found High-risk alerts, or the scan itself failed"; exit 1; fi
+          if [ "$code" -eq 2 ]; then echo "::warning::ZAP raised Medium alerts. Open the zap-report artifact."; fi
+
+      - name: Keep the ZAP report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zap-report
+          path: zap/reports/
+          if-no-files-found: ignore
 
       - name: Show container logs if something failed
         if: failure()
