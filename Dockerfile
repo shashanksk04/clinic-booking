@@ -7,6 +7,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
 WORKDIR /app
+# Apply the latest OS security patches (fixes the vulnerabilities Trivy reports in the base image)
+RUN apt-get update \
+    && apt-get upgrade -y \
+    && rm -rf /var/lib/apt/lists/*
 
 # Dependencies first: this layer is cached until requirements.txt changes
 COPY requirements.txt .
